@@ -1887,6 +1887,7 @@ export class BaseExecutor {
         if (
           this.provider === "agentrouter" &&
           !skipUpstreamRetry &&
+          this.provider === "agentrouter" &&
           response.status === HTTP_STATUS.BAD_REQUEST &&
           (retryAttemptsByUrl[urlIndex] ?? 0) < BaseExecutor.WAF_RETRY_CONFIG.maxAttempts
         ) {
