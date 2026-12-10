@@ -30,7 +30,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REPO = "cheaper-inference/OmniRoute";
@@ -249,8 +249,10 @@ export function planPrRestore({ changed, readBase, readHead, ctx }) {
 
 /** Planning context from the gate of this tree (phases 1 and 2). */
 export async function loadContext(root = ROOT) {
-  const gate = await import(path.join(root, "scripts/check/check-docs-counts-sync.mjs"));
-  const facts = await import(path.join(root, "scripts/release/facts.mjs"));
+  // A file URL, not a bare path: on Windows "C:\..." is read as a URL with scheme "c:".
+  const load = (rel) => import(pathToFileURL(path.join(root, rel)).href);
+  const gate = await load("scripts/check/check-docs-counts-sync.mjs");
+  const facts = await load("scripts/release/facts.mjs");
   const snapshot = facts.loadFactsSnapshot(root);
   if (!snapshot) throw new Error("docs/reference/derived-facts.json is missing");
   const claimFiles = new Map();

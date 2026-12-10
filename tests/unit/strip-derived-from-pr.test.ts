@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 type Check = {
   label: string;
@@ -202,7 +203,7 @@ test("buildRestoreCommit: one commit on top of the head, only the planned files 
       [
         "--input-type=module",
         "-e",
-        `import { buildRestoreCommit } from ${JSON.stringify(path.resolve("scripts/ad-hoc/strip-derived-from-pr.mjs"))};
+        `import { buildRestoreCommit } from ${JSON.stringify(pathToFileURL(path.resolve("scripts/ad-hoc/strip-derived-from-pr.mjs")).href)};
          process.stdout.write(buildRestoreCommit({ cwd: process.argv[1], head: process.argv[2], files: [
            { file: "README.md", content: "387 providers.\\n" },
            { file: "drop.json", content: null } ] }));`,
