@@ -305,3 +305,9 @@ docker-compose.yml.bak
 
 # Scoped tsc incremental state written by the typecheck gates (typecheck:core / open-sse / api)
 .tsbuildinfo-*
+
+# Local logs (never commit; they can hold local user paths)
+*.log
+*.log.err
+# Tracked test fixtures that are log files
+!tests/**/fixtures/**/*.log
