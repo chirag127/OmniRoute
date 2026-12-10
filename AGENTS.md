@@ -1,7 +1,7 @@
 # OmniRoute agent guide
 
 > This guide contains the shared rules, conventions and architecture notes for OmniRoute
-> contributors and AI assistants. `CLAUDE.md` and `GEMINI.md` add assistant-specific notes.
+> contributors and AI assistants. `GEMINI.md` adds Gemini-specific notes.
 
 ## Quick Start
 
@@ -82,7 +82,7 @@ Read the nearest `AGENTS.md` and the linked deep-dive before making a non-trivia
 
 - Configuration files (`vitest.config.ts`, `next.config.mjs`, `eslint.config.mjs`, `tsconfig*.json`, `playwright.config.ts`, `prettier.config.mjs`, `postcss.config.mjs`, `sonar-project.properties`, `fly.toml`, `docker-compose*.yml`, `Dockerfile`)
 - Dependency files (`package.json`, `package-lock.json`)
-- Documentation files (`README.md`, `CHANGELOG.md`, `ROADMAP.md`, `LICENSE`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `llm.txt`)
+- Documentation files (`README.md`, `CHANGELOG.md`, `ROADMAP.md`, `LICENSE`, `AGENTS.md`, `GEMINI.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `llm.txt`)
 - CI/CD files and ignore definitions (`.gitignore`, `.dockerignore`, `.npmignore`, `.npmrc`, `.node-version`, `.nvmrc`, `.env.example`)
 
 - **Root `_*` paths are private and never tracked.** The anchored ignore patterns `/_*/`
@@ -194,7 +194,7 @@ Deep-dives not already linked from the sections above — read the matching one 
 - Do not close a contributor pull request after using its code; merge it through GitHub so
   the contributor receives credit.
 - **Never merge a PR that touches an agent-instruction surface without explicit operator
-  approval** — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `llm.txt` (+ mirrors) and
+  approval** — `AGENTS.md`, `GEMINI.md`, `llm.txt` (+ mirrors) and
   `skills/**/SKILL.md` are executed as authority by every AI session; a merged instruction
   compromises every future agent run. Check with `gh pr diff <N> --name-only` before any
   merge. Incident record: PR #11770 (2026-09-01) told agents to execute a third-party
@@ -299,7 +299,7 @@ Rule numbers are stable and cited across scripts and docs. Keep the numbering wh
 20. PII redaction/sanitization is **opt-in — never on by default**. The two data-mutating PII feature flags **MUST** keep `defaultValue: "false"` in their definition files, `src/shared/constants/featureFlags/PII_REDACTION_ENABLED.ts` (request-side) and `src/shared/constants/featureFlags/PII_RESPONSE_SANITIZATION.ts` (response + streaming). Flipping either default to `"true"` requires explicit operator approval; opt-in is per-operator, never a silent default. Regression guard: `tests/unit/pii-opt-in-default.test.ts`. Full text: `docs/ops/HARD_RULES_DETAIL.md` → Rule 20.
 21. Respect an open `release-freeze` issue by keeping merges out of the frozen branch.
 22. Protect concurrent Git work.
-    - **(a)** Never use `git stash` in a repository shared by parallel sessions. Compare with `git diff <ref> -- <path>`.
+    - **(a)** Never use `git stash` in a repository shared by parallel sessions. Compare with `git diff <ref> -- <path>`. Repeat this ban in the prompt of every subagent that does Git work.
     - **(b)** Never push to or rewrite a branch someone else is working on.
 23. Root `_*` paths are private and never tracked.
 

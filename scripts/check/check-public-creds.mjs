@@ -191,7 +191,7 @@ function main() {
   if (allMisses.length) {
     console.error(
       `[check-public-creds] ${allMisses.length} credencial(is) pública(s) como string literal ` +
-        `(viola CLAUDE.md Hard Rule #11):\n` +
+        `(viola AGENTS.md Hard Rule #11):\n` +
         allMisses.map((m) => "  ✗ " + m).join("\n") +
         `\n  → embuta via resolvePublicCred()/resolvePublicCredMulti() ` +
         `(open-sse/utils/publicCreds.ts). Ver docs/security/PUBLIC_CREDS.md.\n` +

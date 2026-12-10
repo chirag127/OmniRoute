@@ -79,7 +79,6 @@ All tracked files at the repository root (`git ls-files | grep -v /`), grouped b
 | File        | Purpose                                                                               |
 | ----------- | ------------------------------------------------------------------------------------- |
 | `AGENTS.md` | Single source of truth for every AI assistant: conventions, quality gates, Hard Rules |
-| `CLAUDE.md` | Claude Code–specific deltas; imports `AGENTS.md`                                      |
 | `GEMINI.md` | Gemini-specific deltas; points back to `AGENTS.md`                                    |
 
 Nested guides also exist next to the code they describe: `open-sse/services/AGENTS.md` and
