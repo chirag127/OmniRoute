@@ -34,11 +34,15 @@ type CountRow = { cnt?: number };
 /**
  * Issue #20418: strip high-volume, non-portable tables from a copied SQLite
  * database so a portable export stays small. This lives in the db layer because
- * routes must not execute raw SQL (Hard Rule #5).
+ * routes must not execute raw SQL (Hard Rule #5). It opens the copy through the
+ * same driver cascade as the main database (better-sqlite3, then node:sqlite),
+ * so it still works where the native addon is unavailable, and it never creates
+ * a database that does not exist.
  */
 export async function stripPortableHistory(dbPath: string): Promise<void> {
-  const { default: BetterSqlite3 } = await import("better-sqlite3");
-  const db = new BetterSqlite3(dbPath);
+  const { tryOpenSync } = await import("./adapters/driverFactory");
+  const db = tryOpenSync(dbPath, { fileMustExist: true });
+  if (!db) throw new Error(`No supported SQLite driver could open ${path.basename(dbPath)}`);
   try {
     db.exec("DELETE FROM usage_history; DELETE FROM call_logs; VACUUM;");
   } finally {
