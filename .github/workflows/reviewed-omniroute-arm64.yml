@@ -1,6 +1,11 @@
 name: Reviewed OmniRoute ARM64 image
 
 "on":
+  push:
+    branches:
+      - build/reviewed-omniroute-b3a495d
+    paths:
+      - .github/workflows/reviewed-omniroute-arm64.yml
   workflow_dispatch:
     inputs:
       source_sha:
@@ -29,8 +34,8 @@ jobs:
       packages: write
     env:
       UPSTREAM_SHA: b3a495d36d7e8f84233f385ecba80d81ab33bde5
-      SOURCE_SHA: ${{ inputs.source_sha }}
-      REVIEWED_DIFF_SHA256: ${{ inputs.reviewed_diff_sha256 }}
+      SOURCE_SHA: ${{ inputs.source_sha || 'a5237a35606c2c571afdf59189024726c0a8f550' }}
+      REVIEWED_DIFF_SHA256: ${{ inputs.reviewed_diff_sha256 || 'd0ef06b29e887faf89032579248c8328c1997c11aafd04effe2841dfec6c9451' }}
       IMAGE_NAME: ghcr.io/chirag127/omniroute-reviewed
     steps:
       - name: Validate immutable inputs
@@ -43,7 +48,7 @@ jobs:
       - name: Check out reviewed source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.source_sha }}
+          ref: ${{ env.SOURCE_SHA }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -77,10 +82,10 @@ jobs:
             OMNIROUTE_BUILD_WORKERS=2
           labels: |
             org.opencontainers.image.source=https://github.com/chirag127/OmniRoute
-            org.opencontainers.image.revision=${{ inputs.source_sha }}
+            org.opencontainers.image.revision=${{ env.SOURCE_SHA }}
             io.oriz.upstream.revision=b3a495d36d7e8f84233f385ecba80d81ab33bde5
-            io.oriz.reviewed.diff.sha256=${{ inputs.reviewed_diff_sha256 }}
-          tags: omniroute-reviewed:${{ inputs.source_sha }}
+            io.oriz.reviewed.diff.sha256=${{ env.REVIEWED_DIFF_SHA256 }}
+          tags: omniroute-reviewed:${{ env.SOURCE_SHA }}
           push: false
           load: true
           provenance: false
