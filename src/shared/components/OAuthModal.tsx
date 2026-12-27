@@ -697,7 +697,7 @@ function LegacyOAuthModal({
           redirectUri = `http://localhost:${port}/auth/callback`;
         } else if (GOOGLE_OAUTH_PROVIDERS.has(provider)) {
           // Google OAuth built-in credentials only accept loopback redirect URIs.
-          // Even in remote deployments we use loopback — user copies the callback URL manually.
+          // The authorize response may replace this with a configured public callback.
           const port = window.location.port || "20128";
           redirectUri = `http://127.0.0.1:${port}/callback`;
         } else if (LOOPBACK_REDIRECT_PROVIDERS.has(provider)) {
@@ -733,7 +733,12 @@ function LegacyOAuthModal({
           throw new Error(errorMessageFromBody(data, t("errorBrowserUnavailable")));
         }
 
-        setAuthData({ ...data, redirectUri: data.redirectUri || redirectUri });
+        setAuthData({
+          ...data,
+          redirectUri: GOOGLE_OAUTH_PROVIDERS.has(provider)
+            ? data.redirectUri
+            : data.redirectUri || redirectUri,
+        });
 
         // For non-true-localhost (LAN IPs, remote) or manual fallback: use manual input mode (user pastes callback URL)
         if (!isTrueLocalhost || forceManual) {
@@ -1306,7 +1311,7 @@ function LegacyOAuthModal({
                 isTrueLocalhost={isTrueLocalhost}
                 googleHint={
                   GOOGLE_OAUTH_PROVIDERS.has(provider)
-                    ? buildGoogleLoopbackHint(provider, loopbackLocation)
+                    ? buildGoogleLoopbackHint(provider, loopbackLocation, authData?.redirectUri)
                     : null
                 }
                 authUrl={typeof authData?.authUrl === "string" ? authData.authUrl : ""}

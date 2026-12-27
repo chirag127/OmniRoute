@@ -306,11 +306,10 @@ function OAuthRemoteAccessNotices({
   const t = useTranslations("oauthModal");
   if (isTrueLocalhost) return null;
 
-  // `remoteAccessInfo` promises an error page whose URL you copy and paste. That is true
-  // for ordinary providers but false for the Google family (no redirect ever happens), so
-  // the structured notice REPLACES it rather than stacking a contradiction on top of it.
-  if (isGoogleOAuth && googleHint) {
-    return <OAuthGoogleLoopbackNotice hint={googleHint} />;
+  // Google loopback guidance requires a resolved loopback callback. Public or unknown
+  // callbacks must not inherit the generic localhost-error/copy instructions.
+  if (isGoogleOAuth) {
+    return googleHint ? <OAuthGoogleLoopbackNotice hint={googleHint} /> : null;
   }
 
   return (

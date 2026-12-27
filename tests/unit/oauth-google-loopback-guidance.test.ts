@@ -9,7 +9,7 @@ import { PASTE_CREDENTIAL_PROVIDERS } from "../../src/lib/oauth/pasteCredentials
 // Sibling of oauth-lan-loopback-guidance.test.ts, for the OTHER loopback family.
 //
 // Google providers (antigravity / agy) do not use a fixed foreign port like codex:
-// OAuthModal builds `http://127.0.0.1:<dashboardPort>/callback`. On a LAN origin that
+// the authorize response resolves the callback URI. On a LAN origin that
 // 127.0.0.1 is the *browser's* machine, so Google's firstparty/nativeapp consent never
 // releases the code — it does not even redirect. The screen just hangs.
 //
@@ -24,9 +24,10 @@ const readCatalog = (locale: string) =>
   JSON.parse(readFileSync(resolve(here, `../../src/i18n/messages/${locale}.json`), "utf8"));
 
 const LAN = { hostname: "192.168.0.15", port: "20128", protocol: "http:" };
+const CALLBACK = "http://127.0.0.1:20128/callback";
 
 test("the callback rides the DASHBOARD port, not a fixed provider port", () => {
-  const hint = buildGoogleLoopbackHint("antigravity", LAN);
+  const hint = buildGoogleLoopbackHint("antigravity", LAN, CALLBACK);
 
   // Mirrors OAuthModal's GOOGLE_OAUTH_PROVIDERS redirectUri branch.
   assert.equal(hint.redirectUri, "http://127.0.0.1:20128/callback");
@@ -35,16 +36,16 @@ test("the callback rides the DASHBOARD port, not a fixed provider port", () => {
 });
 
 test("a SINGLE forward is enough — unlike codex, there is no second port", () => {
-  const hint = buildGoogleLoopbackHint("antigravity", LAN);
+  const hint = buildGoogleLoopbackHint("antigravity", LAN, CALLBACK);
 
   assert.equal(hint.tunnelCommand, "ssh -L 20128:127.0.0.1:20128 <user>@192.168.0.15");
   assert.doesNotMatch(hint.tunnelCommand, /1455/);
-  assert.equal(hint.localDashboardUrl, "http://localhost:20128");
+  assert.equal(hint.localDashboardUrl, "http://127.0.0.1:20128");
 });
 
 test("antigravity gets the local login helper as the recommended path", () => {
   assert.equal(
-    buildGoogleLoopbackHint("antigravity", LAN).helperCommand,
+    buildGoogleLoopbackHint("antigravity", LAN, CALLBACK).helperCommand,
     "npx omniroute login antigravity"
   );
 });
@@ -54,7 +55,7 @@ test("agy gets NO helper command — the CLI only mints antigravity blobs", () =
   // parsePastedCredentials() rejects a blob whose provider !== the route provider.
   // Offering `omniroute login antigravity` on the agy dialog would send the operator
   // to a blob that is guaranteed to be refused.
-  const hint = buildGoogleLoopbackHint("agy", LAN);
+  const hint = buildGoogleLoopbackHint("agy", LAN, CALLBACK);
 
   assert.equal(hint.helperCommand, null);
   // ...but agy IS still allowed to paste a blob, so the tunnel path must stay.
@@ -62,17 +63,58 @@ test("agy gets NO helper command — the CLI only mints antigravity blobs", () =
   assert.equal(hint.tunnelCommand, "ssh -L 20128:127.0.0.1:20128 <user>@192.168.0.15");
 });
 
-test("an empty location.port resolves from the protocol", () => {
-  assert.equal(
-    buildGoogleLoopbackHint("antigravity", { hostname: "10.0.0.9", port: "", protocol: "https:" })
-      .dashboardPort,
-    "443"
-  );
-  assert.equal(
-    buildGoogleLoopbackHint("antigravity", { hostname: "10.0.0.9", port: "", protocol: "http:" })
-      .dashboardPort,
-    "80"
-  );
+for (const protocol of ["https:", "http:"]) {
+  test(`default ${protocol} dashboard uses the resolved callback port, not its public port`, () => {
+    const hint = buildGoogleLoopbackHint(
+      "antigravity",
+      { hostname: "omni.example.com", port: "", protocol },
+      CALLBACK
+    );
+    assert.ok(hint);
+    assert.equal(hint.redirectUri, CALLBACK);
+    assert.equal(hint.dashboardPort, "20128");
+    assert.equal(hint.tunnelCommand, "ssh -L 20128:127.0.0.1:20128 <user>@omni.example.com");
+    assert.equal(hint.localDashboardUrl, "http://127.0.0.1:20128");
+  });
+}
+
+test("an explicit localhost callback port overrides the dashboard port", () => {
+  const hint = buildGoogleLoopbackHint("antigravity", LAN, "http://localhost:32123/callback");
+  assert.ok(hint);
+  assert.equal(hint.redirectUri, "http://localhost:32123/callback");
+  assert.equal(hint.dashboardPort, "32123");
+  assert.equal(hint.tunnelCommand, "ssh -L 32123:127.0.0.1:32123 <user>@192.168.0.15");
+  assert.equal(hint.localDashboardUrl, "http://localhost:32123");
+});
+
+test("HTTPS loopback guidance retains HTTPS rather than implying protocol translation", () => {
+  const hint = buildGoogleLoopbackHint("antigravity", LAN, "https://localhost:2443/callback");
+  assert.ok(hint);
+  assert.equal(hint.localDashboardUrl, "https://localhost:2443");
+  assert.equal(hint.tunnelCommand, "ssh -L 2443:127.0.0.1:2443 <user>@192.168.0.15");
+});
+
+test("a server-returned public callback has no loopback warning or invented forward", () => {
+  for (const provider of ["antigravity", "agy"]) {
+    assert.equal(buildGoogleLoopbackHint(provider, LAN, "https://omni.example.com/callback"), null);
+  }
+});
+
+test("missing or invalid resolved callbacks never produce guessed guidance", () => {
+  for (const redirect of [
+    undefined,
+    null,
+    "",
+    20128,
+    {},
+    "/callback",
+    "not a URL",
+    "http://localhost:99999/callback",
+    "ftp://localhost:20128/callback",
+    "http://user:password@localhost:20128/callback",
+  ]) {
+    assert.equal(buildGoogleLoopbackHint("antigravity", LAN, redirect), null);
+  }
 });
 
 test("OAuthModal threads the Google hint into the manual panel", () => {

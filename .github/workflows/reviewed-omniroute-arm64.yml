@@ -1,0 +1,173 @@
+name: Reviewed OmniRoute ARM64 image
+
+"on":
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Reviewed clean source commit (full lowercase SHA)
+        type: string
+        required: true
+      reviewed_diff_sha256:
+        description: SHA256 of git diff --binary --full-index from the pinned upstream base
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reviewed-omniroute-arm64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'chirag127/OmniRoute' && github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    env:
+      UPSTREAM_SHA: b3a495d36d7e8f84233f385ecba80d81ab33bde5
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      REVIEWED_DIFF_SHA256: ${{ inputs.reviewed_diff_sha256 }}
+      IMAGE_NAME: ghcr.io/chirag127/omniroute-reviewed
+    steps:
+      - name: Validate immutable inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REVIEWED_DIFF_SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+      - name: Check out reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify reviewed tree and available resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git fetch --no-tags --depth=1 origin "$UPSTREAM_SHA"
+          git diff --binary --full-index "$UPSTREAM_SHA" HEAD > "$RUNNER_TEMP/reviewed.diff"
+          printf '%s  %s\n' "$REVIEWED_DIFF_SHA256" "$RUNNER_TEMP/reviewed.diff" | sha256sum --check --status
+          test "$(uname -m)" = aarch64
+          test "$(awk '/MemTotal:/ {print $2}' /proc/meminfo)" -ge 15000000
+          test "$(df --output=avail -k . | tail -n 1 | tr -d ' ')" -ge 12582912
+
+      - name: Set up isolated image builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - name: Build reviewed web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          DOCKER_BUILD_SUMMARY: 'false'
+        with:
+          context: .
+          target: runner-web
+          platforms: linux/arm64
+          build-args: |
+            OMNIROUTE_USE_TURBOPACK=0
+            OMNIROUTE_BUILD_MEMORY_MB=12288
+            OMNIROUTE_BUILD_WORKERS=2
+          labels: |
+            org.opencontainers.image.source=https://github.com/chirag127/OmniRoute
+            org.opencontainers.image.revision=${{ inputs.source_sha }}
+            io.oriz.upstream.revision=b3a495d36d7e8f84233f385ecba80d81ab33bde5
+            io.oriz.reviewed.diff.sha256=${{ inputs.reviewed_diff_sha256 }}
+          tags: omniroute-reviewed:${{ inputs.source_sha }}
+          push: false
+          load: true
+          provenance: false
+
+      - name: Smoke-test without outbound network or real credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="omniroute-reviewed-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          export INITIAL_PASSWORD="$password"
+          docker run -d --name "$name" --network none --restart no --memory 2g \
+            --env INITIAL_PASSWORD --env REQUIRE_API_KEY=true \
+            --log-driver local --log-opt max-size=5m --log-opt max-file=2 \
+            "omniroute-reviewed:$SOURCE_SHA" >/dev/null
+          export SMOKE_CONTAINER="$name"
+          python3 - <<'PY'
+          import json, os, selectors, subprocess, time
+          name = os.environ['SMOKE_CONTAINER']
+          def inspect():
+              return json.loads(subprocess.check_output(['docker', 'inspect', name]))[0]
+          initial = inspect()
+          if initial['State'].get('Health', {}).get('Status') != 'healthy':
+              watcher = subprocess.Popen(['docker', 'events', '--since', '0', '--filter', 'container=' + initial['Id'], '--format', '{{json .}}'], stdout=subprocess.PIPE)
+              try:
+                  with selectors.DefaultSelector() as selector:
+                      selector.register(watcher.stdout, selectors.EVENT_READ)
+                      deadline = time.monotonic() + 240
+                      while time.monotonic() < deadline:
+                          if not selector.select(max(0, deadline - time.monotonic())):
+                              break
+                          line = watcher.stdout.readline()
+                          if not line:
+                              break
+                          event = json.loads(line)
+                          action = event.get('Action') or event.get('status') or event.get('Status')
+                          if action == 'health_status: healthy':
+                              break
+                          if action == 'health_status: unhealthy':
+                              raise SystemExit('Candidate unhealthy')
+                  if inspect()['State'].get('Health', {}).get('Status') != 'healthy':
+                      raise SystemExit('Candidate readiness deadline exceeded')
+              finally:
+                  watcher.terminate()
+                  watcher.wait(timeout=5)
+          if inspect()['HostConfig']['NetworkMode'] != 'none':
+              raise SystemExit('Smoke isolation changed')
+          PY
+          docker exec -i --env SMOKE_PASSWORD="$password" "$name" node --input-type=module <<'JS'
+          const base = 'http://127.0.0.1:20128';
+          const request = (path, init = {}) => fetch(base + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(10000) });
+          for (const [path, expected] of [['/healthz', 200], ['/api/settings', 401], ['/v1/models', 401]]) {
+            const response = await request(path);
+            if (response.status !== expected) throw new Error(`${path}: expected ${expected}, got ${response.status}`);
+            await response.arrayBuffer();
+          }
+          const login = await request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ password: process.env.SMOKE_PASSWORD }) });
+          if (login.status !== 200) throw new Error(`Login status ${login.status}`);
+          const cookie = login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+          if (!cookie) throw new Error('Login did not establish a session');
+          const settings = await request('/api/settings', { headers: { cookie } });
+          if (settings.status !== 200) throw new Error(`Authenticated settings status ${settings.status}`);
+          console.log('PASS: readiness, anonymous rejection, native login, authenticated settings');
+          JS
+          test "$(docker image inspect "omniroute-reviewed:$SOURCE_SHA" --format '{{.Architecture}}')" = arm64
+          docker exec "$name" /usr/bin/chromium --version
+
+      - name: Authenticate to fork-owned container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish immutable candidate reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$IMAGE_NAME:sha-$SOURCE_SHA"
+          docker tag "omniroute-reviewed:$SOURCE_SHA" "$tag"
+          docker push "$tag"
+          digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
+          case "$digest" in "$IMAGE_NAME@sha256:"*) ;; *) echo 'Missing expected registry digest' >&2; exit 1 ;; esac
+          {
+            echo '### Reviewed custom candidate; not an official release'
+            printf '\n- Upstream: `%s`\n- Reviewed source: `%s`\n- Tree diff SHA256: `%s`\n- Image: `%s`\n' "$UPSTREAM_SHA" "$SOURCE_SHA" "$REVIEWED_DIFF_SHA256" "$digest"
+            echo '- Network-isolated synthetic smoke passed. No production credentials or deployment included.'
+          } >> "$GITHUB_STEP_SUMMARY"

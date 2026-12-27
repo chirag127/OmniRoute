@@ -2,8 +2,8 @@
  * Structured guidance for Google-loopback providers (antigravity / agy) reached from a
  * non-true-localhost origin.
  *
- * Unlike the codex family, these providers have no fixed foreign port — OAuthModal
- * builds `http://127.0.0.1:<dashboardPort>/callback`. On a LAN origin that 127.0.0.1 is
+ * Unlike the codex family, these providers have no fixed foreign port — the authorize
+ * response supplies the callback URI. On a LAN origin that 127.0.0.1 is
  * the *browser's* machine, and Google's `firstparty/nativeapp` consent only releases the
  * authorization code once that loopback is reachable from the approving browser. When it
  * is not, the consent screen **never redirects at all** — it simply hangs.
@@ -19,11 +19,7 @@
  * See docs/guides/REMOTE-MODE.md → "Connecting Antigravity on a remote install".
  */
 
-import {
-  buildSshLocalForward,
-  resolveDashboardPort,
-  type LoopbackLocation,
-} from "./loopbackTunnel";
+import { buildSshLocalForward, type LoopbackLocation } from "./loopbackTunnel";
 
 /**
  * Providers the `omniroute login <provider>` helper can mint a blob for.
@@ -38,11 +34,11 @@ const LOGIN_HELPER_PROVIDERS = new Set(["antigravity"]);
 
 export type GoogleLoopbackHint = {
   provider: string;
-  /** The loopback callback OAuthModal will ask Google to redirect to. */
+  /** The loopback callback resolved by the authorize response. */
   redirectUri: string;
   /** The LAN host the operator typed — pre-filled into the tunnel command. */
   dashboardHost: string;
-  /** Dashboard port, with the protocol-default case resolved. */
+  /** Callback listener port, not the public dashboard's HTTPS port. */
   dashboardPort: string;
   /** Ready-to-copy SSH local-forward; only `<user>` is left for the operator. */
   tunnelCommand: string;
@@ -54,18 +50,36 @@ export type GoogleLoopbackHint = {
 
 export function buildGoogleLoopbackHint(
   provider: string,
-  location: LoopbackLocation
-): GoogleLoopbackHint {
-  const dashboardPort = resolveDashboardPort(location);
+  location: LoopbackLocation,
+  redirectUri: unknown
+): GoogleLoopbackHint | null {
+  // Public callbacks need no loopback forward. Without a valid resolved callback,
+  // neither the browser's public port nor a guessed default identifies the listener.
+  if (typeof redirectUri !== "string" || !redirectUri) return null;
+  let callback: URL;
+  try {
+    callback = new URL(redirectUri);
+  } catch {
+    return null;
+  }
+  if (
+    (callback.protocol !== "http:" && callback.protocol !== "https:") ||
+    (callback.hostname !== "127.0.0.1" && callback.hostname !== "localhost") ||
+    callback.username ||
+    callback.password
+  ) {
+    return null;
+  }
+  const dashboardPort = callback.port || (callback.protocol === "https:" ? "443" : "80");
 
   return {
     provider,
-    redirectUri: `http://127.0.0.1:${dashboardPort}/callback`,
+    redirectUri,
     dashboardHost: location.hostname,
     dashboardPort,
-    // One forward only: the callback rides the dashboard port itself.
+    // Suggested setup only; the dashboard cannot establish or verify an SSH tunnel.
     tunnelCommand: buildSshLocalForward([dashboardPort], location.hostname),
-    localDashboardUrl: `http://localhost:${dashboardPort}`,
+    localDashboardUrl: callback.origin,
     helperCommand: LOGIN_HELPER_PROVIDERS.has(provider) ? `npx omniroute login ${provider}` : null,
   };
 }
